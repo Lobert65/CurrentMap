@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>私人美食地圖體驗版</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    header {
+      padding: 10px 12px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      z-index: 1000;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .btn-gps {
+      border: 1px solid #cbd5e1;
+      background: #f1f5f9;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-gps:hover { background: #e2e8f0; }
+    .filters {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .filters::-webkit-scrollbar { display: none; }
+    .chip {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .status-bar {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 6px;
+    }
+    #map {
+      flex: 1;
+      width: 100%;
+    }
+    .popup-card { min-width: 190px; }
+    .popup-name { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+    .popup-meta { font-size: 12px; color: #475569; margin-bottom: 6px; }
+    .popup-note { font-size: 12px; color: #1e293b; background: #f1f5f9; padding: 6px; border-radius: 6px; margin-bottom: 8px; }
+    .popup-actions { display: flex; gap: 6px; }
+    .popup-link {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      font-size: 12px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .link-gmaps { background: #2563eb; color: #fff; }
+    .link-dir { background: #16a34a; color: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <div class="title">🍽️ 私人美食地圖體驗版</div>
+      <button id="gpsBtn" class="btn-gps">📍 定位目前位置</button>
+    </div>
+    <div class="filters" id="filterBar">
+      <button class="chip active" data-group="status" data-value="ALL">全部狀態</button>
+      <button class="chip" data-group="status" data-value="想吃">想吃</button>
+      <button class="chip" data-group="status" data-value="回訪">回訪愛店</button>
+      <button class="chip" data-group="tag" data-value="ALL">全部類別</button>
+      <button class="chip" data-group="tag" data-value="拉麵">🍜 拉麵</button>
+      <button class="chip" data-group="tag" data-value="咖啡甜點">☕ 咖啡甜點</button>
+      <button class="chip" data-group="tag" data-value="正餐">🍱 正餐</button>
+      <button class="chip" data-group="dist" data-value="ALL">不限距離</button>
+      <button class="chip" data-group="dist" data-value="1500">1.5km 內</button>
+      <button class="chip" data-group="dist" data-value="3000">3km 內</button>
+    </div>
+    <div class="status-bar" id="statusBar">載入中...</div>
+  </header>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script>
+    // 示範餐廳資料（可替換成你自己的清單）
+    const RESTAURANTS = [
+      {
+        id: 1,
+        name: "北投市場手工肉羹",
+        lat: 25.1318,
+        lng: 121.5065,
+        status: "回訪",
+        tag: "正餐",
+        note: "早上生意很好，羹湯清爽、肉條紮實。"
+      },
+      {
+        id: 2,
+        name: "新北投特色咖啡館",
+        lat: 25.1369,
+        lng: 121.5056,
+        status: "想吃",
+        tag: "咖啡甜點",
+        note: "看網友說環境安靜，適合下午放空。"
+      },
+      {
+        id: 3,
+        name: "石牌濃郁雞白湯拉麵",
+        lat: 25.1145,
+        lng: 121.5152,
+        status: "想吃",
+        tag: "拉麵",
+        note: "舒肥雞叉燒評價高，注意晚上分梯次。"
+      },
+      {
+        id: 4,
+        name: "天母深夜食堂居酒屋",
+        lat: 25.1182,
+        lng: 121.5310,
+        status: "回訪",
+        tag: "正餐",
+        note: "烤物水準穩，適合三五好友小酌。"
+      },
+      {
+        id: 5,
+        name: "士林人氣手作千層",
+        lat: 25.0935,
+        lng: 121.5258,
+        status: "想吃",
+        tag: "咖啡甜點",
+        note: "抹茶口味列入必點。"
+      }
+    ];
+
+    // 預設中心點（北投）
+    let centerPoint = { lat: 25.132, lng: 121.502, label: "預設中心（北投）" };
+    let filters = { status: "ALL", tag: "ALL", dist: "ALL" };
+
+    const map = L.map("map").setView([centerPoint.lat, centerPoint.lng], 14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const clusterGroup = L.markerClusterGroup();
+    map.addLayer(clusterGroup);
+
+    let centerMarker = L.circleMarker([centerPoint.lat, centerPoint.lng], {
+      radius: 7,
+      color: "#2563eb",
+      fillColor: "#3b82f6",
+      fillOpacity: 0.9
+    }).addTo(map).bindTooltip(centerPoint.label);
+
+    function calcDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function renderMarkers() {
+      clusterGroup.clearLayers();
+
+      const matched = RESTAURANTS.filter((item) => {
+        const dist = calcDistanceMeters(centerPoint.lat, centerPoint.lng, item.lat, item.lng);
+        if (filters.status !== "ALL" && item.status !== filters.status) return false;
+        if (filters.tag !== "ALL" && item.tag !== filters.tag) return false;
+        if (filters.dist !== "ALL" && dist > Number(filters.dist)) return false;
+        return true;
+      });
+
+      matched.forEach((item) => {
+        const distMeters = Math.round(calcDistanceMeters(centerPoint.lat, centerPoint.lng, item.lat, item.lng));
+        const distText = distMeters >= 1000 ? `${(distMeters / 1000).toFixed(1)} km` : `${distMeters} m`;
+        const query = encodeURIComponent(`${item.name} ${item.lat},${item.lng}`);
+        const searchUrl = `https://www.google.com/maps/search/?api=1&query=${query}`;
+        const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${item.lat},${item.lng}`;
+
+        const popupHtml = `
+          <div class="popup-card">
+            <div class="popup-name">${item.name}</div>
+            <div class="popup-meta">[${item.status}] · #${item.tag} · 約 ${distText}</div>
+            <div class="popup-note">${item.note}</div>
+            <div class="popup-actions">
+              <a class="popup-link link-gmaps" href="${searchUrl}" target="_blank" rel="noopener">查商家</a>
+              <a class="popup-link link-dir" href="${dirUrl}" target="_blank" rel="noopener">導航</a>
+            </div>
+          </div>
+        `;
+
+        const marker = L.marker([item.lat, item.lng]).bindPopup(popupHtml);
+        clusterGroup.addLayer(marker);
+      });
+
+      document.getElementById("statusBar").textContent =
+        `${centerPoint.label}｜符合篩選：${matched.length} / ${RESTAURANTS.length} 間餐廳`;
+    }
+
+    // 篩選按鈕互動（同群組單選）
+    document.getElementById("filterBar").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      const group = btn.dataset.group;
+      const value = btn.dataset.value;
+
+      document.querySelectorAll(`.chip[data-group="${group}"]`).forEach((el) => {
+        el.classList.remove("active");
+      });
+      btn.classList.add("active");
+      filters[group] = value;
+      renderMarkers();
+    });
+
+    // GPS 定位
+    document.getElementById("gpsBtn").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("此瀏覽器不支援定位功能");
+        return;
+      }
+      document.getElementById("statusBar").textContent = "正在取得 GPS 位置...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          centerPoint = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            label: "目前 GPS 位置"
+          };
+          map.setView([centerPoint.lat, centerPoint.lng], 15);
+          centerMarker.setLatLng([centerPoint.lat, centerPoint.lng]).bindTooltip(centerPoint.label);
+          renderMarkers();
+        },
+        () => {
+          alert("無法取得定位權限，仍可使用目前中心點篩選。");
+          renderMarkers();
+        }
+      );
+    });
+
+    renderMarkers();
+  </script>
+</body>
+</html>
